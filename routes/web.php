@@ -28,7 +28,7 @@ Route::get('/', function () {
 // Portal (Public - No Auth Required)
 Route::get('/portal', [PortalController::class, 'index'])->name('portal.index');
 Route::get('/portal/qr/{portalLink}', [PortalController::class, 'generateQr'])->name('portal.qr');
-Route::post('/portal/verify-pin', [PortalController::class, 'verifyPin'])->name('portal.verify-pin');
+Route::post('/portal/verify-pin', [PortalController::class, 'verifyPin'])->middleware('throttle:5,1')->name('portal.verify-pin');
 Route::get('/portal/check-access', [PortalController::class, 'checkAccess'])->name('portal.check-access');
 
 Route::controller(AuthenticateController::class)->group(function () {
@@ -101,7 +101,7 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/generate', 'generateForModule')->name('permission.generate');
         });
 
-        Route::controller(PortalLinkController::class)->prefix('/portal-links')->group(function () {
+        Route::controller(PortalLinkController::class)->prefix('/portal-links')->middleware('permission:manage-portal')->group(function () {
             Route::get('/', 'index')->name('portal-link.index');
             Route::post('/', 'store')->name('portal-link.store');
             Route::put('/pin', 'updatePin')->name('portal-link.pin.update');

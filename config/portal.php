@@ -3,12 +3,14 @@
 return [
     /*
     |--------------------------------------------------------------------------
-    | Portal External PIN
+    | Portal Internal PIN
     |--------------------------------------------------------------------------
     |
-    | PIN untuk mengakses link external di halaman portal publik.
-    | Set via PORTAL_EXTERNAL_PIN di file .env
+    | PIN untuk mengakses link internal di halaman portal publik.
+    | Set via PORTAL_INTERNAL_PIN di file .env (atau lewat halaman admin;
+    | nilai di database didahulukan dan disimpan sebagai hash).
+    | Fallback legacy: PORTAL_EXTERNAL_PIN masih dibaca bila PIN baru kosong.
     |
     */
-    'external_pin' => env('PORTAL_EXTERNAL_PIN', 'amalsholeh009'),
+    'internal_pin' => env('PORTAL_INTERNAL_PIN', env('PORTAL_EXTERNAL_PIN')),
 ];

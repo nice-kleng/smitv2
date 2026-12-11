@@ -12,14 +12,15 @@
                 <form id="formPortalPin" class="form-inline flex-wrap" style="gap: 8px;">
                     @csrf
                     @method('PUT')
-                    <label for="external_pin" class="mr-2 mb-2 mb-sm-0">PIN</label>
-                    <input type="text" class="form-control mr-2 mb-2 mb-sm-0" id="external_pin" name="external_pin"
-                        value="{{ $externalPin }}" required minlength="4" maxlength="50" style="min-width: 220px;">
+                    <label for="internal_pin" class="mr-2 mb-2 mb-sm-0">PIN</label>
+                    <input type="password" class="form-control mr-2 mb-2 mb-sm-0" id="internal_pin" name="internal_pin"
+                        placeholder="{{ $hasInternalPin ? 'PIN sudah diatur — isi untuk mengganti' : 'Belum ada PIN — buat PIN baru' }}"
+                        required minlength="8" maxlength="50" autocomplete="new-password" style="min-width: 280px;">
                     <button type="submit" class="btn btn-primary mb-2 mb-sm-0" id="btnSimpanPin">
                         <i class="fas fa-save mr-1"></i> Simpan PIN
                     </button>
                 </form>
-                <small class="text-muted d-block mt-2">PIN ini digunakan untuk membuka tab Internal di halaman portal publik.</small>
+                <small class="text-muted d-block mt-2">PIN ini digunakan untuk membuka tab Internal di halaman portal publik. Minimal 8 karakter, disimpan sebagai hash — PIN lama tidak ditampilkan; isi form ini untuk menggantinya.</small>
             </div>
         </div>
     @endif
@@ -155,10 +156,10 @@
                             <label for="image">Gambar (Opsional)</label>
                             <div class="custom-file">
                                 <input type="file" class="custom-file-input" id="image" name="image"
-                                    accept="image/*">
+                                    accept=".jpg,.jpeg,.png,.gif,.webp">
                                 <label class="custom-file-label" for="image">Pilih gambar...</label>
                             </div>
-                            <small class="form-text text-muted">Format: JPG, PNG, GIF, SVG, WebP. Max: 2MB. Jika diisi, gambar akan tampil menggantikan icon.</small>
+                            <small class="form-text text-muted">Format: JPG, PNG, GIF, WebP. Max: 2MB. Jika diisi, gambar akan tampil menggantikan icon.</small>
                         </div>
 
                         <div id="imagePreviewContainer" class="text-center mt-2" style="display:none;">
@@ -196,7 +197,7 @@
                     { data: 'title', name: 'title' },
                     { data: 'short_url', name: 'url' },
                     { data: 'category_badge', name: 'category', className: 'text-center' },
-                    { data: 'unit_name', name: 'unit.nama_unit' },
+                    { data: 'unit_name', name: 'units.nama_unit' },
                     { data: 'order', name: 'order', className: 'text-center' },
                     { data: 'status_badge', name: 'is_active', className: 'text-center' },
                     { data: 'action', name: 'action', orderable: false, searchable: false, className: 'text-center' },
@@ -403,6 +404,7 @@
                     },
                     success: function(res) {
                         if (res.success) {
+                            $('#internal_pin').val('');
                             Swal.fire('Berhasil', res.message, 'success');
                         }
                     },

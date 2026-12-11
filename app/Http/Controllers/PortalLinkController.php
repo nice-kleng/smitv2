@@ -17,19 +17,25 @@ class PortalLinkController extends Controller
     public function index(Request $request)
     {
         if ($request->ajax()) {
-            $data = PortalLink::with('unit')->orderBy('category')->orderBy('order')->get();
+            // Builder (bukan ->get()) agar pagination/search/order benar-benar
+            // di SQL. Join units supaya kolom unit bisa dicari/diurutkan.
+            $data = PortalLink::with('unit')
+                ->leftJoin('units', 'units.id', '=', 'portal_links.unit_id')
+                ->select('portal_links.*')
+                ->orderBy('portal_links.category')
+                ->orderBy('portal_links.order');
 
             return DataTables::of($data)
                 ->addIndexColumn()
                 ->addColumn('preview', function ($row) {
                     if ($row->image) {
-                        return '<img src="'.$row->image_url.'" alt="'.$row->title.'" class="img-thumbnail" style="max-height:40px;">';
+                        return '<img src="'.e($row->image_url).'" alt="'.e($row->title).'" class="img-thumbnail" style="max-height:40px;">';
                     }
 
-                    return '<i class="'.$row->display_icon.' fa-2x text-primary"></i>';
+                    return '<i class="'.e($row->display_icon).' fa-2x text-primary"></i>';
                 })
                 ->addColumn('category_badge', function ($row) {
-                    return '<span class="badge '.$row->category_badge.'">'.$row->category_label.'</span>';
+                    return '<span class="badge '.e($row->category_badge).'">'.e($row->category_label).'</span>';
                 })
                 ->addColumn('unit_name', function ($row) {
                     return $row->unit->nama_unit ?? '-';
@@ -47,11 +53,11 @@ class PortalLinkController extends Controller
                         $url = substr($url, 0, 50).'...';
                     }
 
-                    return '<a href="'.$row->url.'" target="_blank" class="text-primary">'.$url.'</a>';
+                    return '<a href="'.e($row->url).'" target="_blank" rel="noopener" class="text-primary">'.e($url).'</a>';
                 })
                 ->addColumn('action', function ($row) {
-                    $btn = '<a href="javascript:void(0)" class="btn btn-sm btn-primary btn-edit mr-1" data-id="'.$row->id.'" title="Edit"><i class="fas fa-edit"></i></a>';
-                    $btn .= '<a href="javascript:void(0)" class="btn btn-sm btn-danger btn-delete" data-id="'.$row->id.'" title="Hapus"><i class="fas fa-trash"></i></a>';
+                    $btn = '<a href="javascript:void(0)" class="btn btn-sm btn-primary btn-edit mr-1" data-id="'.(int) $row->id.'" title="Edit"><i class="fas fa-edit"></i></a>';
+                    $btn .= '<a href="javascript:void(0)" class="btn btn-sm btn-danger btn-delete" data-id="'.(int) $row->id.'" title="Hapus"><i class="fas fa-trash"></i></a>';
 
                     return $btn;
                 })
@@ -59,12 +65,14 @@ class PortalLinkController extends Controller
                 ->make(true);
         }
 
-        $externalPin = auth()->user()->hasRole('superadmin')
-            ? PortalSetting::getValue('external_pin', config('portal.external_pin', 'amalsholeh009'))
-            : null;
+        // PIN tidak pernah ditampilkan lagi (tersimpan sebagai hash);
+        // view hanya butuh tahu apakah PIN sudah diatur.
+        $hasInternalPin = auth()->user()->hasRole('superadmin')
+            ? PortalSetting::hasInternalPin()
+            : false;
         $units = Unit::orderBy('nama_unit')->get();
 
-        return view('settings.portal-links.index', compact('externalPin', 'units'));
+        return view('settings.portal-links.index', compact('hasInternalPin', 'units'));
     }
 
     /**
@@ -76,8 +84,8 @@ class PortalLinkController extends Controller
             'title' => 'required|string|max:255',
             'url' => 'required|url|max:2000',
             'description' => 'nullable|string|max:500',
-            'icon' => 'nullable|string|max:100',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:2048',
+            'icon' => 'nullable|string|max:100|regex:/^[A-Za-z0-9\s\-]+$/',
+            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
             'category' => 'required|in:internal,external',
             'unit_id' => 'nullable|exists:units,id',
             'order' => 'nullable|integer|min:0',
@@ -85,7 +93,7 @@ class PortalLinkController extends Controller
         ]);
 
         $data = $request->except('image');
-        $data['is_active'] = $request->has('is_active') ? true : false;
+        $data['is_active'] = $request->boolean('is_active');
         $data['order'] = $request->order ?? 0;
 
         if ($request->hasFile('image')) {
@@ -133,8 +141,8 @@ class PortalLinkController extends Controller
             'title' => 'required|string|max:255',
             'url' => 'required|url|max:2000',
             'description' => 'nullable|string|max:500',
-            'icon' => 'nullable|string|max:100',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg,webp|max:2048',
+            'icon' => 'nullable|string|max:100|regex:/^[A-Za-z0-9\s\-]+$/',
+            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
             'category' => 'required|in:internal,external',
             'unit_id' => 'nullable|exists:units,id',
             'order' => 'nullable|integer|min:0',
@@ -142,7 +150,7 @@ class PortalLinkController extends Controller
         ]);
 
         $data = $request->except(['image', '_method', '_token']);
-        $data['is_active'] = $request->has('is_active') ? true : false;
+        $data['is_active'] = $request->boolean('is_active');
         $data['order'] = $request->order ?? 0;
 
         if ($request->hasFile('image')) {
@@ -151,10 +159,9 @@ class PortalLinkController extends Controller
                 Storage::disk('public')->delete($portalLink->image);
             }
             $data['image'] = $request->file('image')->store('portal-links', 'public');
-        }
-
-        // If remove_image flag is set
-        if ($request->has('remove_image') && $request->remove_image) {
+        } elseif ($request->boolean('remove_image')) {
+            // If remove_image flag is set (file baru tidak ikut dikirim,
+            // supaya tidak ada file yatim di disk)
             if ($portalLink->image) {
                 Storage::disk('public')->delete($portalLink->image);
             }
@@ -184,7 +191,7 @@ class PortalLinkController extends Controller
     }
 
     /**
-     * Update portal external PIN (superadmin only).
+     * Update portal internal PIN (superadmin only).
      */
     public function updatePin(Request $request)
     {
@@ -193,10 +200,10 @@ class PortalLinkController extends Controller
         }
 
         $request->validate([
-            'external_pin' => 'required|string|min:4|max:50',
+            'internal_pin' => 'required|string|min:8|max:50',
         ]);
 
-        PortalSetting::setValue('external_pin', $request->external_pin);
+        PortalSetting::setInternalPin($request->internal_pin);
 
         return response()->json(['success' => true, 'message' => 'PIN portal berhasil diperbarui']);
     }

@@ -14,13 +14,19 @@ class PortalController extends Controller
      */
     public function index()
     {
+        $internalUnlocked = $this->isUnlocked();
+
         $links = PortalLink::with('unit')->active()
             ->orderBy('category')
             ->orderBy('order')
             ->orderBy('title')
             ->get();
 
-        $internalLinks = $links->where('category', 'internal');
+        // Link internal hanya dikirim ke browser setelah PIN terverifikasi
+        // di server; sebelum itu URL-nya tidak ada di HTML sama sekali.
+        $internalLinks = $internalUnlocked
+            ? $links->where('category', 'internal')
+            : collect();
         $externalLinks = $links->where('category', 'external');
 
         $groupByUnit = function ($collection) {
@@ -32,7 +38,7 @@ class PortalController extends Controller
         $internalGroups = $groupByUnit($internalLinks);
         $externalGroups = $groupByUnit($externalLinks);
 
-        return view('portal.index', compact('links', 'internalLinks', 'externalLinks', 'internalGroups', 'externalGroups'));
+        return view('portal.index', compact('links', 'internalLinks', 'externalLinks', 'internalGroups', 'externalGroups', 'internalUnlocked'));
     }
 
     /**
@@ -40,6 +46,10 @@ class PortalController extends Controller
      */
     public function generateQr(PortalLink $portalLink)
     {
+        if ($portalLink->category === 'internal' && ! $this->isUnlocked()) {
+            abort(403);
+        }
+
         $qrCode = QrCode::format('png')
             ->size(400)
             ->margin(2)
@@ -59,13 +69,12 @@ class PortalController extends Controller
     {
         $request->validate(['pin' => 'required|string']);
 
-        $correctPin = PortalSetting::getValue('external_pin', config('portal.external_pin', 'amalsholeh009'));
-
-        if ($request->pin === $correctPin) {
+        if (PortalSetting::verifyInternalPin($request->pin)) {
             session([
-                'portal_external_unlocked' => true,
-                'portal_external_unlocked_at' => now()->timestamp,
+                'portal_internal_unlocked' => true,
+                'portal_internal_unlocked_at' => now()->timestamp,
             ]);
+            session()->forget(['portal_external_unlocked', 'portal_external_unlocked_at']);
 
             return response()->json(['success' => true]);
         }
@@ -74,21 +83,31 @@ class PortalController extends Controller
     }
 
     /**
-     * Check if external access is unlocked.
+     * Check if internal access is unlocked (5 minutes per unlock).
      */
     public function checkAccess()
     {
-        $unlocked = session('portal_external_unlocked', false);
-        $unlockedAt = session('portal_external_unlocked_at', 0);
-        $timeout = 5 * 60; // 5 minutes in seconds
+        return response()->json([
+            'unlocked' => $this->isUnlocked(),
+        ]);
+    }
+
+    private function isUnlocked(): bool
+    {
+        // Key lama 'portal_external_*' dibaca juga agar session yang sedang
+        // berjalan saat deploy tidak tiba-tiba terkunci.
+        $unlocked = (bool) session('portal_internal_unlocked', session('portal_external_unlocked', false));
+        $unlockedAt = (int) session('portal_internal_unlocked_at', session('portal_external_unlocked_at', 0));
+        $timeout = 5 * 60;
 
         if ($unlocked && (now()->timestamp - $unlockedAt) > $timeout) {
-            session()->forget(['portal_external_unlocked', 'portal_external_unlocked_at']);
+            session()->forget([
+                'portal_internal_unlocked', 'portal_internal_unlocked_at',
+                'portal_external_unlocked', 'portal_external_unlocked_at',
+            ]);
             $unlocked = false;
         }
 
-        return response()->json([
-            'unlocked' => $unlocked,
-        ]);
+        return $unlocked;
     }
 }

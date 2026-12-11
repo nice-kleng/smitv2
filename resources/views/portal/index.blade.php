@@ -477,8 +477,10 @@
                         <li class="nav-item">
                             <a class="nav-link" data-filter="internal" href="javascript:void(0)" id="tabInternal" role="tab">
                                 Internal
-                                <span class="badge-count">{{ $internalLinks->count() }}</span>
-                                <i class="fas fa-lock" id="lockIcon" style="font-size:0.75rem;" aria-hidden="true"></i>
+                                @if ($internalUnlocked)
+                                    <span class="badge-count">{{ $internalLinks->count() }}</span>
+                                @endif
+                                <i class="fas {{ $internalUnlocked ? 'fa-lock-open' : 'fa-lock' }}" id="lockIcon" style="font-size:0.75rem;" aria-hidden="true"></i>
                             </a>
                         </li>
                         <li class="nav-item">
@@ -514,7 +516,7 @@
                                     @foreach ($items as $link)
                                         <div class="col-lg-4 col-md-6 mb-3 portal-item"
                                             data-category="{{ $link->category }}"
-                                            data-title="{{ strtolower($link->title) }}">
+                                            data-search="{{ strtolower($link->title.' '.($link->description ?? '').' '.($link->unit->nama_unit ?? '')) }}">
                                             <article class="portal-card">
                                                 <div class="card-head">
                                                     <div class="portal-card-icon icon-{{ $link->category }}">
@@ -553,6 +555,11 @@
                             </section>
                         @endforeach
                     @endforeach
+                </div>
+
+                <div class="empty-state" id="noResults" style="display:none;">
+                    <strong>Tidak ditemukan</strong>
+                    <p class="mb-0">Tidak ada tautan yang cocok dengan pencarian.</p>
                 </div>
             @endif
         </main>
@@ -607,7 +614,7 @@
                             <div class="form-group mb-3">
                                 <label for="pinInput">PIN</label>
                                 <input type="password" class="form-control" id="pinInput"
-                                    placeholder="PIN" maxlength="20" autocomplete="off">
+                                    placeholder="PIN" maxlength="50" autocomplete="off">
                                 <div id="pinError" class="text-danger mt-2" style="font-size:0.85rem; display:none;">
                                     PIN salah. Coba lagi.
                                 </div>
@@ -628,18 +635,17 @@
 
     <script>
         $(document).ready(function() {
-            var internalUnlocked = false;
+            // Status unlock ditentukan server saat halaman dirender;
+            // kartu internal hanya ada di DOM bila sudah terverifikasi.
+            var internalUnlocked = {{ $internalUnlocked ? 'true' : 'false' }};
 
-            // Check initial access status from server
-            $.get("{{ route('portal.check-access') }}", function(res) {
-                internalUnlocked = res.unlocked;
-                if (internalUnlocked) {
-                    $('#lockIcon').removeClass('fa-lock').addClass('fa-lock-open');
-                }
-            });
-
-            // On page load, show only external links (default)
-            filterCards('external', '');
+            if (internalUnlocked) {
+                $('.portal-tabs .nav-link').removeClass('active');
+                $('#tabInternal').addClass('active');
+                filterCards('internal', '');
+            } else {
+                filterCards('external', '');
+            }
 
             // ===== QR Modal =====
             $('#qrModal').on('show.bs.modal', function(event) {
@@ -712,14 +718,9 @@
                         _token: $('meta[name="csrf-token"]').attr('content')
                     },
                     success: function(res) {
-                        internalUnlocked = true;
-                        $('#pinModal').modal('hide');
-                        $('#lockIcon').removeClass('fa-lock').addClass('fa-lock-open');
-
-                        // Switch to internal tab
-                        $('.portal-tabs .nav-link').removeClass('active');
-                        $('#tabInternal').addClass('active');
-                        filterCards('internal', $('#searchInput').val().toLowerCase());
+                        // Reload agar kartu internal dirender server
+                        // (sebelumnya tidak ikut terkirim ke browser).
+                        window.location.reload();
                     },
                     error: function(xhr) {
                         $('#pinError').show();
@@ -753,7 +754,7 @@
             function filterCards(category, search) {
                 $('.portal-item').each(function() {
                     var itemCategory = $(this).data('category');
-                    var itemTitle = $(this).data('title');
+                    var itemTitle = String($(this).data('search') || '').toLowerCase();
 
                     var categoryMatch = (itemCategory === category);
                     var searchMatch = !search || itemTitle.indexOf(search) !== -1;
@@ -766,6 +767,8 @@
                     var hasVisible = $(this).find('.portal-item:visible').length > 0;
                     $(this).toggle(groupCategory === category && hasVisible);
                 });
+
+                $('#noResults').toggle($('.portal-item:visible').length === 0);
             }
         });
     </script>
